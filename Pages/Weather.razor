@@ -1,0 +1,185 @@
+@page "/weather"
+@inject HttpClient Http
+
+<PageTitle>Weather</PageTitle>
+
+<FluentLabel Typo="Typography.PageTitle">Weather</FluentLabel>
+
+<p>This component demonstrates fetching data from the server.</p>
+
+@if (forecasts == null)
+{
+    <FluentProgress />
+}
+else
+{
+    <FluentStack Orientation="Orientation.Horizontal" Style="margin-bottom: 16px; align-items: flex-end; gap: 12px;" Wrap="true">
+        <FluentTextField Label="Summary" Placeholder="Filter by summary..." @bind-Value="filterSummary" @bind-Value:after="ApplyFilter" />
+        <FluentNumberField Label="Min Temp (C)" Placeholder="Min" @bind-Value="filterTempMin" @bind-Value:after="ApplyFilter" Style="width: 120px;" />
+        <FluentNumberField Label="Max Temp (C)" Placeholder="Max" @bind-Value="filterTempMax" @bind-Value:after="ApplyFilter" Style="width: 120px;" />
+        <FluentButton Appearance="Appearance.Stealth" OnClick="@ClearFilters">Clear Filters</FluentButton>
+        <FluentDivider Role="DividerRole.Presentation" Orientation="Orientation.Vertical" Style="height: 32px;" />
+        <FluentButton Appearance="Appearance.Accent" OnClick="@AddNew">Add New</FluentButton>
+        <FluentButton Appearance="Appearance.Neutral" OnClick="@SaveAll">Save All</FluentButton>
+    </FluentStack>
+
+    <FluentDataGrid Items="@FilteredForecasts" GridTemplateColumns="1fr 0.7fr 0.7fr 1fr 0.8fr">
+        <PropertyColumn Property="@(f => f.Date)" Title="Date" Sortable="true" />
+        <PropertyColumn Property="@(f => f.TemperatureC)" Title="Temp. (C)" Sortable="true" />
+        <PropertyColumn Property="@(f => f.TemperatureF)" Title="Temp. (F)" Sortable="true" />
+        <PropertyColumn Property="@(f => f.Summary)" Title="Summary" Sortable="true" />
+        <TemplateColumn Title="Actions">
+            <FluentButton Appearance="Appearance.Stealth" OnClick="@(() => EditRow(context))">Edit</FluentButton>
+            <FluentButton Appearance="Appearance.Stealth" OnClick="@(() => DeleteRow(context))">Delete</FluentButton>
+        </TemplateColumn>
+    </FluentDataGrid>
+
+    @if (editingForecast != null)
+    {
+        <FluentCard Style="margin-top: 16px; padding: 16px;">
+            <FluentLabel Typo="Typography.Subject">@(isNew ? "Add New Forecast" : "Edit Forecast")</FluentLabel>
+
+            <FluentStack Orientation="Orientation.Vertical" Style="margin-top: 12px; gap: 12px;">
+                <FluentDatePicker Label="Date" @bind-Value="editDate" />
+
+                <FluentNumberField Label="Temperature (C)" @bind-Value="editingForecast.TemperatureC" />
+
+                <FluentTextField Label="Summary" @bind-Value="editingForecast.Summary" />
+
+                <FluentLabel>Temperature (F): @editingForecast.TemperatureF</FluentLabel>
+
+                <FluentStack Orientation="Orientation.Horizontal">
+                    <FluentButton Appearance="Appearance.Accent" OnClick="@SaveEdit">@(isNew ? "Add" : "Update")</FluentButton>
+                    <FluentButton Appearance="Appearance.Neutral" OnClick="@CancelEdit">Cancel</FluentButton>
+                </FluentStack>
+            </FluentStack>
+        </FluentCard>
+    }
+}
+
+@code {
+    private List<WeatherForecast>? forecasts;
+    private WeatherForecast? editingForecast;
+    private WeatherForecast? originalForecast;
+    private bool isNew;
+    private DateTime? editDate;
+
+    // Filter state
+    private string? filterSummary;
+    private int? filterTempMin;
+    private int? filterTempMax;
+
+    private IQueryable<WeatherForecast> FilteredForecasts
+    {
+        get
+        {
+            var query = forecasts!.AsQueryable();
+
+            if (!string.IsNullOrWhiteSpace(filterSummary))
+                query = query.Where(f => f.Summary != null && f.Summary.Contains(filterSummary, StringComparison.OrdinalIgnoreCase));
+
+            if (filterTempMin.HasValue)
+                query = query.Where(f => f.TemperatureC >= filterTempMin.Value);
+
+            if (filterTempMax.HasValue)
+                query = query.Where(f => f.TemperatureC <= filterTempMax.Value);
+
+            return query;
+        }
+    }
+
+    private void ApplyFilter() { /* FilteredForecasts re-evaluates automatically */ }
+
+    private void ClearFilters()
+    {
+        filterSummary = null;
+        filterTempMin = null;
+        filterTempMax = null;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var data = await Http.GetFromJsonAsync<WeatherForecast[]>("api/weather");
+        forecasts = data?.ToList() ?? new List<WeatherForecast>();
+    }
+
+    private void AddNew()
+    {
+        isNew = true;
+        editingForecast = new WeatherForecast
+        {
+            Date = DateOnly.FromDateTime(DateTime.Now),
+            TemperatureC = 0,
+            Summary = ""
+        };
+        editDate = editingForecast.Date.ToDateTime(TimeOnly.MinValue);
+    }
+
+    private void EditRow(WeatherForecast forecast)
+    {
+        isNew = false;
+        originalForecast = forecast;
+        editingForecast = new WeatherForecast
+        {
+            Date = forecast.Date,
+            TemperatureC = forecast.TemperatureC,
+            Summary = forecast.Summary
+        };
+        editDate = forecast.Date.ToDateTime(TimeOnly.MinValue);
+    }
+
+    private void SaveEdit()
+    {
+        if (editingForecast == null || forecasts == null)
+            return;
+
+        if (editDate.HasValue)
+            editingForecast.Date = DateOnly.FromDateTime(editDate.Value);
+
+        if (isNew)
+        {
+            forecasts.Add(editingForecast);
+        }
+        else if (originalForecast != null)
+        {
+            originalForecast.Date = editingForecast.Date;
+            originalForecast.TemperatureC = editingForecast.TemperatureC;
+            originalForecast.Summary = editingForecast.Summary;
+        }
+
+        editingForecast = null;
+        originalForecast = null;
+    }
+
+    private void CancelEdit()
+    {
+        editingForecast = null;
+        originalForecast = null;
+    }
+
+    private void DeleteRow(WeatherForecast forecast)
+    {
+        forecasts?.Remove(forecast);
+        if (originalForecast == forecast)
+        {
+            editingForecast = null;
+            originalForecast = null;
+        }
+    }
+
+    private void SaveAll()
+    {
+        // TODO: implement save logic
+    }
+
+    public class WeatherForecast
+    {
+        public DateOnly Date { get; set; }
+
+        public int TemperatureC { get; set; }
+
+        public string? Summary { get; set; }
+
+        public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
+    }
+}
